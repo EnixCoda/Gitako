@@ -3,7 +3,7 @@ import * as dotenv from 'dotenv'
 import * as fs from 'fs'
 import * as path from 'path'
 import { setFeatureState, FeatureTabMissingError } from './featurePreview'
-import { resolveProfilePath } from './fixtures'
+import { resolveContextProfilePath } from './fixtures'
 import { knownFeaturePreviewItems, type FeaturePreviewKey } from './github-feature-preview'
 import { sleep } from './utils'
 
@@ -351,11 +351,19 @@ async function normalizeFeaturePreview(context: BrowserContext) {
 }
 
 export default async function globalSetup() {
-  const profile = resolveProfilePath()
-  if (!profile || !fs.existsSync(profile)) {
-    // No persistent profile — nothing to seed/normalize. Signed-in specs
-    // self-skip; the token-less specs bring their own profiles.
+  const profile = resolveContextProfilePath()
+  if (!profile) {
+    // No persistent profile at all — nothing to seed/normalize. Signed-in
+    // specs self-skip; the token-less specs bring their own profiles.
     return
+  }
+  if (!fs.existsSync(profile)) {
+    // CI points GITAKO_E2E_PROFILE_DIR at a scratch dir that does not exist
+    // yet: creating it here is what lets ensureAccessToken seed the workflow
+    // token below. Any other explicitly-passed profile path is expected to
+    // exist (that is the signed-in case).
+    if (!process.env.GITAKO_E2E_PROFILE_DIR) return
+    fs.mkdirSync(profile, { recursive: true })
   }
 
   const EXTENSION_PATH = path.resolve(__dirname, '..', 'dist')

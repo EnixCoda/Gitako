@@ -12,6 +12,28 @@ export function resolveProfilePath() {
   return ''
 }
 
+/**
+ * Persistent-profile directory for this run (cookies, extension state and the
+ * seeded Gitako access token).
+ *
+ * Deliberately separate from `resolveProfilePath()`, which doubles as the
+ * suite's "this run has a signed-in GitHub web session" switch that every
+ * signed-in spec skips on. CI has no web session but DOES need a real profile:
+ * GitHub-hosted runners share their egress IP with other jobs, so Gitako's
+ * unauthenticated API calls run into GitHub's 60 req/hour anonymous ceiling
+ * mid-run (`403` + `x-ratelimit-remaining: 0`), blanking file trees and PR
+ * lists for reasons unrelated to the code under test. `.github/workflows/
+ * tests.yml` therefore points GITAKO_E2E_PROFILE_DIR at a scratch dir and
+ * passes the repo-scoped workflow token as GITAKO_ACCESS_TOKEN; globalSetup
+ * seeds it into this profile so data fetches get the 5000/hour authenticated
+ * budget while the GitHub web pages stay anonymous.
+ */
+export function resolveContextProfilePath() {
+  if (process.env.PLAYWRIGHT_PROFILE) return process.env.PLAYWRIGHT_PROFILE
+  if (process.env.GITAKO_E2E_PROFILE_DIR) return process.env.GITAKO_E2E_PROFILE_DIR
+  return resolveProfilePath()
+}
+
 export type PageError = { message: string; stack?: string }
 
 // Per-page error buffer, attached to the Page instance via a symbol so
@@ -68,7 +90,7 @@ function shouldRecordVideo(testInfo: { retry: number }): boolean {
 
 async function createContext(
   record: boolean,
-  profilePath = resolveProfilePath(),
+  profilePath = resolveContextProfilePath(),
 ): Promise<BrowserContext> {
   const recordVideo = record ? { dir: VIDEO_DIR } : undefined
   return chromium.launchPersistentContext(profilePath, {

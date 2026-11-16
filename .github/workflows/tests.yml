@@ -22,6 +22,12 @@ jobs:
   e2e-test:
     needs: build
     runs-on: ubuntu-latest
+    # Gitako drives api.github.com as the seeded user; GITHUB_TOKEN is the
+    # ephemeral token the run uses (see below), so grant exactly the read
+    # scopes those calls need instead of inheriting the repo-wide default.
+    permissions:
+      contents: read
+      pull-requests: read
 
     steps:
       - uses: actions/checkout@v7
@@ -60,22 +66,24 @@ jobs:
       # unauthenticated run dies at random with `403 API rate limit exceeded`;
       # the extension then renders "Gitako needs access token to read this
       # project" and every tree-dependent spec fails (2026-11-15 schedule run:
-      # 12 failed / 39 passed, no retry recovered). globalSetup seeds this
-      # value into the extension profile, so any public-read PAT works.
-      - name: Check e2e access token
-        env:
-          GITAKO_ACCESS_TOKEN: ${{ secrets.GITAKO_ACCESS_TOKEN }}
-        run: |
-          if [ -n "$GITAKO_ACCESS_TOKEN" ]; then
-            echo "Authenticated API calls for the e2e run (5000 req/hour)."
-          else
-            echo "::warning title=Anonymous GitHub API quota::GITAKO_ACCESS_TOKEN is not set - the e2e run shares GitHub's anonymous 60 req/hour per-IP ceiling and may fail with 'needs access token'."
-          fi
-
+      # 12 failed / 39 passed, no retry recovered).
+      #
+      # GITAKO_E2E_PROFILE_DIR gives the run a real (scratch) browser profile so
+      # globalSetup's ensureAccessToken can seed GITAKO_ACCESS_TOKEN into
+      # Gitako's chrome.storage; signed-in specs still skip because they gate on
+      # e2e/.profile, not on this variable.
+      #
+      # Deliberately the workflow's own GITHUB_TOKEN (ephemeral, ~1000 req/hour
+      # for this repo), not a stored PAT: Playwright records request headers in
+      # traces on retries and this public repo uploads those traces as
+      # artifacts, so a long-lived PAT here would be a credential leak. The one
+      # spec that needs a repo this token cannot read (GitakoExtension/test-empty)
+      # runs in a token-less context on purpose.
       - name: E2E Test
         env:
           CI: 'true'
-          GITAKO_ACCESS_TOKEN: ${{ secrets.GITAKO_ACCESS_TOKEN }}
+          GITAKO_ACCESS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITAKO_E2E_PROFILE_DIR: ${{ runner.temp }}/gitako-e2e-profile
         run: xvfb-run yarn test
 
       - name: Upload Playwright Report
