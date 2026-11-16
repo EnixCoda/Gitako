@@ -53,9 +53,29 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps chromium
 
+      # Gitako fetches every repository tree from api.github.com. Without a
+      # token those calls draw on GitHub's ANONYMOUS quota: 60 requests/hour
+      # *per egress IP*, and GitHub-hosted runners share egress IPs with every
+      # other job in the pool. A full run needs tens of calls, so an
+      # unauthenticated run dies at random with `403 API rate limit exceeded`;
+      # the extension then renders "Gitako needs access token to read this
+      # project" and every tree-dependent spec fails (2026-11-15 schedule run:
+      # 12 failed / 39 passed, no retry recovered). globalSetup seeds this
+      # value into the extension profile, so any public-read PAT works.
+      - name: Check e2e access token
+        env:
+          GITAKO_ACCESS_TOKEN: ${{ secrets.GITAKO_ACCESS_TOKEN }}
+        run: |
+          if [ -n "$GITAKO_ACCESS_TOKEN" ]; then
+            echo "Authenticated API calls for the e2e run (5000 req/hour)."
+          else
+            echo "::warning title=Anonymous GitHub API quota::GITAKO_ACCESS_TOKEN is not set - the e2e run shares GitHub's anonymous 60 req/hour per-IP ceiling and may fail with 'needs access token'."
+          fi
+
       - name: E2E Test
         env:
           CI: 'true'
+          GITAKO_ACCESS_TOKEN: ${{ secrets.GITAKO_ACCESS_TOKEN }}
         run: xvfb-run yarn test
 
       - name: Upload Playwright Report
