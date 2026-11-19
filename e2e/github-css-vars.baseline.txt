@@ -616,8 +616,6 @@
 --h5-size
 --h6-size
 --lightness-threshold
---lightningcss-dark
---lightningcss-light
 --line-number-cell-width
 --line-number-cell-width-unified
 --motion-duration-long
